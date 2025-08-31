@@ -115,15 +115,21 @@
 const express = require('express');
 const cors = require('cors');
 const mongoose = require('mongoose');
+const dotenv = require('dotenv');
 
 const app = express();
 const PORT = 3000;
+
+dotenv.config();
+
 
 app.use(cors());
 app.use(express.json());
 
 // --- 1. CONNECT TO MONGODB ---
-const MONGO_URI = 'mongodb://127.0.0.1:27017/civictrack';
+const MONGO_URI = process.env.MONGO_URI;
+console.log(MONGO_URI);
+
 mongoose.connect(MONGO_URI)
     .then(() => console.log('Successfully connected to MongoDB!'))
     .catch(err => console.error('Connection error:', err));
