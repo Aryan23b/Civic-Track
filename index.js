@@ -112,33 +112,142 @@
 //     console.log(`Server is running on http://localhost:${PORT}`);
 // });
 
+// const express = require('express');
+// const cors = require('cors');
+// const mongoose = require('mongoose');
+// const dotenv = require('dotenv');
+
+// const app = express();
+// const PORT = 3000;
+
+// dotenv.config();
+
+
+// app.use(cors());
+// app.use(express.json());
+
+// // --- 1. CONNECT TO MONGODB ---
+// const MONGO_URI = process.env.MONGO_URI;
+// console.log(MONGO_URI);
+
+// mongoose.connect(MONGO_URI)
+//     .then(() => console.log('Successfully connected to MongoDB!'))
+//     .catch(err => console.error('Connection error:', err));
+
+
+// // --- 2. DEFINE THE DATA SCHEMA AND MODEL ---
+// const statusUpdateSchema = new mongoose.Schema({ /* ...fields... */ });
+// const userSchema = new mongoose.Schema({ /* ...fields... */ });
+
+// const issueSchema = new mongoose.Schema({
+//     title: String,
+//     description: String,
+//     photos: [String],
+//     category: String,
+//     status: String,
+//     latitude: Number,
+//     longitude: Number,
+//     address: String,
+//     reportedBy: userSchema,
+//     createdAt: Number,
+//     statusHistory: [statusUpdateSchema]
+// });
+
+// // --- NEW: ADD THIS TRANSFORMATION LOGIC ---
+// issueSchema.set('toJSON', {
+//     virtuals: true, // Make sure virtuals are included in JSON output
+//     transform: (doc, ret) => {
+//         // 'ret' is the plain object that will be sent as JSON
+//         delete ret._id;    // Remove the _id field
+//         delete ret.__v;    // Remove the version key
+//     }
+// });
+// // --- END NEW LOGIC ---
+
+// const Issue = mongoose.model('Issue', issueSchema);
+
+// // --- 3. API ENDPOINTS ---
+// // (Your app.get and app.post endpoints remain the same)
+// app.get('/issues', async (req, res) => {
+//     try {
+//         const issues = await Issue.find({});
+//         res.json(issues);
+//     } catch (err) {
+//         res.status(500).json({ message: 'Failed to fetch issues.', error: err });
+//     }
+// });
+
+// app.post('/issues', async (req, res) => {
+//     const issueData = req.body;
+//     try {
+//         const issueToSave = new Issue({
+//             ...issueData,
+//             photos: [],
+//             status: "REPORTED",
+//             reportedBy: { id: "user-placeholder", name: "Verified User", isVerified: true },
+//             createdAt: Date.now(),
+//             statusHistory: [{ status: "REPORTED", timestamp: Date.now(), description: "Issue reported by citizen." }]
+//         });
+//         const savedIssue = await issueToSave.save();
+//         res.status(201).json(savedIssue);
+//     } catch (err) {
+//         res.status(500).json({ message: 'Failed to report issue.', error: err });
+//     }
+// });
+
+// app.get('/issues/:id', async (req, res) => {
+//     try {
+//         const issue = await Issue.findById(req.params.id);
+//         if (issue) {
+//             res.json(issue);
+//         } else {
+//             res.status(404).json({ message: 'Issue not found' });
+//         }
+//     } catch (err) {
+//         res.status(500).json({ message: 'Failed to fetch issue details.', error: err });
+//     }
+// });
+
+
+// // --- START THE SERVER ---
+// app.listen(PORT, () => {
+//     console.log(`Server is running on http://localhost:${PORT}`);
+// });
 const express = require('express');
 const cors = require('cors');
 const mongoose = require('mongoose');
-const dotenv = require('dotenv');
+const bcrypt = require('bcrypt'); // For password hashing
 
 const app = express();
 const PORT = 3000;
-
-dotenv.config();
-
 
 app.use(cors());
 app.use(express.json());
 
 // --- 1. CONNECT TO MONGODB ---
-const MONGO_URI = process.env.MONGO_URI;
-console.log(MONGO_URI);
+const MONGO_URI = 'mongodb://127.0.0.1:27017/civictrack';
 
 mongoose.connect(MONGO_URI)
     .then(() => console.log('Successfully connected to MongoDB!'))
     .catch(err => console.error('Connection error:', err));
 
 
-// --- 2. DEFINE THE DATA SCHEMA AND MODEL ---
-const statusUpdateSchema = new mongoose.Schema({ /* ...fields... */ });
-const userSchema = new mongoose.Schema({ /* ...fields... */ });
+// --- 2. DEFINE SCHEMAS AND MODELS ---
 
+// Sub-schemas for embedding in the main schemas
+const statusUpdateSchema = new mongoose.Schema({
+    status: String,
+    timestamp: Number,
+    description: String
+});
+
+const reportedByUserSchema = new mongoose.Schema({
+    id: String,
+    name: String,
+    isVerified: Boolean
+});
+
+// Schema for the 'issues' collection
 const issueSchema = new mongoose.Schema({
     title: String,
     description: String,
@@ -148,26 +257,34 @@ const issueSchema = new mongoose.Schema({
     latitude: Number,
     longitude: Number,
     address: String,
-    reportedBy: userSchema,
+    reportedBy: reportedByUserSchema,
     createdAt: Number,
     statusHistory: [statusUpdateSchema]
 });
 
-// --- NEW: ADD THIS TRANSFORMATION LOGIC ---
+// Transforms the MongoDB '_id' to a client-friendly 'id'
 issueSchema.set('toJSON', {
-    virtuals: true, // Make sure virtuals are included in JSON output
+    virtuals: true,
     transform: (doc, ret) => {
-        // 'ret' is the plain object that will be sent as JSON
-        delete ret._id;    // Remove the _id field
-        delete ret.__v;    // Remove the version key
+        delete ret._id;
+        delete ret.__v;
     }
 });
-// --- END NEW LOGIC ---
-
 const Issue = mongoose.model('Issue', issueSchema);
 
+// Schema for the 'users' collection
+const userSchema = new mongoose.Schema({
+    name: { type: String, required: true },
+    email: { type: String, required: true, unique: true },
+    password: { type: String, required: true },
+    role: { type: String, default: 'USER' }
+});
+const User = mongoose.model('User', userSchema);
+
+
 // --- 3. API ENDPOINTS ---
-// (Your app.get and app.post endpoints remain the same)
+
+// == Issue Endpoints ==
 app.get('/issues', async (req, res) => {
     try {
         const issues = await Issue.find({});
@@ -205,6 +322,48 @@ app.get('/issues/:id', async (req, res) => {
         }
     } catch (err) {
         res.status(500).json({ message: 'Failed to fetch issue details.', error: err });
+    }
+});
+
+
+// == Authentication Endpoints ==
+app.post('/auth/signup', async (req, res) => {
+    try {
+        const { name, email, password } = req.body;
+        if (!name || !email || !password) {
+            return res.status(400).json({ message: "All fields are required." });
+        }
+        const existingUser = await User.findOne({ email });
+        if (existingUser) {
+            return res.status(409).json({ message: "User with this email already exists." });
+        }
+        const hashedPassword = await bcrypt.hash(password, 10);
+        const newUser = new User({ name, email, password: hashedPassword });
+        await newUser.save();
+        res.status(201).json({ message: "User created successfully." });
+    } catch (err) {
+        res.status(500).json({ message: 'Signup failed.', error: err });
+    }
+});
+
+app.post('/auth/login', async (req, res) => {
+    try {
+        const { email, password } = req.body;
+        const user = await User.findOne({ email });
+        if (!user) {
+            return res.status(401).json({ message: "Invalid email or password." });
+        }
+        const isMatch = await bcrypt.compare(password, user.password);
+        if (isMatch) {
+            res.status(200).json({
+                token: `mock-jwt-token-for-${user._id}`,
+                user: { id: user._id, name: user.name, email: user.email, role: user.role }
+            });
+        } else {
+            res.status(401).json({ message: "Invalid email or password." });
+        }
+    } catch (err) {
+        res.status(500).json({ message: 'Login failed.', error: err });
     }
 });
 
